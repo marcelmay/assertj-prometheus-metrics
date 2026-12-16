@@ -1,13 +1,15 @@
 # AssertJ support for Prometheus Metrics
 
-[![Maven Central](https://img.shields.io/maven-central/v/de.m3y.prometheus.assertj/assertj-prometheus.svg?style=flat-square)](http://search.maven.org/#search%7Cga%7C1%7Cg%3A%22de.m3y.prometheus.assertj%22%20AND%20a%3A%22assertj-prometheus%22) [![javadoc](https://javadoc.io/badge2/de.m3y.prometheus.assertj/assertj-prometheus/javadoc.svg)](https://javadoc.io/doc/de.m3y.prometheus.assertj/assertj-prometheus)
+[![Maven Central](https://img.shields.io/maven-central/v/de.m3y.prometheus.assertj/assertj-prometheus.svg?style=flat-square)](https://central.sonatype.com/artifact/de.m3y.prometheus.assertj/assertj-prometheus) [![javadoc](https://javadoc.io/badge2/de.m3y.prometheus.assertj/assertj-prometheus/javadoc.svg)](https://javadoc.io/doc/de.m3y.prometheus.assertj/assertj-prometheus)
 
-This library provides AssertJ support for [Prometheus Java Client](https://github.com/prometheus/client_java) metrics,
-which simplifies testing your own (Java) exporters or own (Java) application natively exposing metrics.
+This library provides AssertJ support for [Prometheus Java Client 1.x](https://github.com/prometheus/client_java) metrics (`io.prometheus:prometheus-metrics-model`),
+which simplifies testing your own (Java) exporters or applications natively exposing Prometheus metrics.
+
+> **Note:** Version `1.x` targets Prometheus Java Client `1.x` (`MetricSnapshot` / `PrometheusRegistry`). For legacy `simpleclient` (`0.16.x`), use version `0.7`.
 
 ## Download
-Available on [Maven Central](https://repo1.maven.org/maven2/de/m3y/prometheus/assertj/assertj-prometheus/)
-(GAV: de.m3y.prometheus.assertj:assertj-prometheus:VERSION):
+Available on [Maven Central](https://repo1.maven.org/maven2/de.m3y/prometheus/assertj/assertj-prometheus/)
+(GAV: `de.m3y.prometheus.assertj:assertj-prometheus:VERSION`):
 ```xml
 <dependency>
     <groupId>de.m3y.prometheus.assertj</groupId>
@@ -19,118 +21,132 @@ Available on [Maven Central](https://repo1.maven.org/maven2/de/m3y/prometheus/as
 
 ## Examples
 
-A basic example for [VersionInfoExports](https://github.com/prometheus/client_java/blob/master/simpleclient_hotspot/src/main/java/io/prometheus/client/hotspot/VersionInfoExports.java):
+A basic example for [JvmRuntimeInfoMetric](https://github.com/prometheus/client_java/blob/main/prometheus-metrics-instrumentation-jvm/src/main/java/io/prometheus/metrics/instrumentation/jvm/JvmRuntimeInfoMetric.java):
 ```java
-VersionInfoExports versionInfoExports = new VersionInfoExports();
+PrometheusRegistry registry = new PrometheusRegistry();
+JvmRuntimeInfoMetric.builder().register(registry);
 
-// Verify jvm_info
-MetricFamilySamples mfs = MetricFamilySamplesUtils.getMetricFamilySamples(
-        versionInfoExports.collect(), "jvm");
-assertThat(mfs)
+// Verify jvm_runtime_info (metadata name is "jvm_runtime")
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot(registry, "jvm_runtime");
+assertThat(snapshot)
         .hasTypeOfInfo()
-        .hasSampleLabelNames("vendor", "runtime", "version")
-        .hasSampleValue(
-                labelValues(
-                        System.getProperty("java.runtime.name", "unknown"),
-                        System.getProperty("java.vm.vendor", "unknown"),
-                        System.getProperty("java.runtime.version", "unknown")
-                ));
+        .hasLabelNames("vendor", "runtime", "version")
+        .hasLabels(labels(
+                "runtime", System.getProperty("java.runtime.name", "unknown"),
+                "vendor", System.getProperty("java.vm.vendor", "unknown"),
+                "version", System.getProperty("java.runtime.version", "unknown")
+        ));
 ```
 
 For further examples, have a look at the [tests](src/test/java/de/m3y/prometheus/assertj/).
 
 ### Helpers
-Helpers for fetching a single MFS:
+Helpers for fetching a single `MetricSnapshot`:
 ```java
-Collector.MetricFamilySamples mfs;
+MetricSnapshot snapshot;
 
-// From default registry CollectorRegistry.defaultRegistry
-mfs = MetricFamilySamplesUtils.getMetricFamilySamples("my_metric");
+// From default registry PrometheusRegistry.defaultRegistry
+snapshot = MetricSnapshotUtils.getMetricSnapshot("my_metric");
 
-// From specific registry
-mfs = MetricFamilySamplesUtils.getMetricFamilySamples( CollectorRegistry.defaultRegistry, "my_metric");
+// From a specific registry
+snapshot = MetricSnapshotUtils.getMetricSnapshot(registry, "my_metric");
 
-// From collector aka exporter
-VersionInfoExports versionInfoExports = new VersionInfoExports();
-mfs = MetricFamilySamplesUtils.getMetricFamilySamples(versionInfoExports.collect(), "jvm");
+// From a MultiCollector or MetricSnapshots
+snapshot = MetricSnapshotUtils.getMetricSnapshot(multiCollector, "my_metric");
+snapshot = MetricSnapshotUtils.getMetricSnapshot(registry.scrape(), "my_metric");
+```
+
+### Labels vs. Positional Label Values
+Assertions support both Prometheus `Labels` (recommended, order-independent) via `MetricSnapshotAssert.labels("k1", "v1", ...)` and positional `labelValues("v1", ...)` (ordered by alphabetically sorted label names):
+```java
+assertThat(snapshot)
+        .hasTypeOfCounter()
+        .hasValue(labels("app_name", "web", "status", "200"), 10d)
+        .hasValue(labelValues("web", "200"), 10d);
 ```
 
 ### Info
-Example for Info:
+Example for `Info`:
 ```java
-Info info = Info.build().name("testInfo").help("help")
+Info info = Info.builder().name("app_build_info").help("Build info")
         .labelNames("version", "vendor")
-        .create().register();
-...
-Collector.MetricFamilySamples mfs = MetricFamilySamplesUtils.getMetricFamilySamples("testInfo");
-assertThat(mfs)
-        .hasType(INFO)
+        .register();
+info.setLabelValues("1.2.3", "Acme");
+
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("app_build");
+assertThat(snapshot)
+        .hasType(MetricType.INFO)
         .hasTypeOfInfo()
-        .hasSampleSize(1)
-        .hasSampleValue("A", "B"); // Checks if label values exist -
-                                   // typical values are your build info version 
+        .hasDataPointSize(1)
+        .hasLabels(labels("version", "1.2.3", "vendor", "Acme"));
 ```
 
 ### Counter or Gauge
-Example for a Gauge or Counter:
+Example for a `Counter` or `Gauge`:
 ```java
-Collector.MetricFamilySamples mfs = MetricFamilySamplesUtils.getMetricFamilySamples("my_metric");
-assertThat(mfs)
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_metric");
+assertThat(snapshot)
         .hasTypeOfGauge() // For a Counter: .hasTypeOfCounter()
-        .hasSampleLabelNames("job_type", "app_name", "status")
-        .hasSampleValue(
-                labelValues("A", "B", "C"),
+        .hasLabelNames("job_type", "app_name", "status")
+        .hasValue(
+                labels("job_type", "A", "app_name", "B", "status", "C"),
                 10d
         )
-        .hasSampleValue(
-                labelValues("X", "Y", "Z"),
+        .hasValue(
+                labels("job_type", "X", "app_name", "Y", "status", "Z"),
                 da -> da.isCloseTo(10.0, withinPercentage(10d)) // AssertJ double asserts with 10% tolerance
         );
 ```
 
 ### Summary
-Example for a Summary with sum, count and quantiles:
+Example for a `Summary` with sum, count and quantiles:
 ```java
-Collector.MetricFamilySamples mfs = MetricFamilySamplesUtils.getMetricFamilySamples("my_metric");
-assertThat(mfs)
-        .hasSampleSize(12)
-        .hasSampleLabelNames("label_a")
-        .hasTypeOfSummary() // Required for following, summary specific asserts
-        .hasSampleCountValue(labelValues("value_a"), 2)
-        .hasSampleSumValue(labelValues("value_a"), 40)
-        .hasSampleValue(0.5 /* Quantile */, 10)
-        .hasSampleValue(0.9 /* Quantile */, 20)
-        ...
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_summary");
+assertThat(snapshot)
+        .hasDataPointSize(1)
+        .hasLabelNames("label_a")
+        .hasTypeOfSummary() // Required for summary-specific asserts
+        .hasCount(labels("label_a", "value_a"), 2)
+        .hasSum(labels("label_a", "value_a"), 40)
+        .hasQuantile(labels("label_a", "value_a"), 0.5, 10)
+        .hasQuantile(labels("label_a", "value_a"), 0.9, 20);
 ```
 
 ### Histogram
-Example for a Histogram with sum, count and buckets:
+Example for a `Histogram` with sum, count and cumulative classic buckets:
 ```java
-Collector.MetricFamilySamples mfs = MetricFamilySamplesUtils.getMetricFamilySamples("my_metric");
-assertThat(mfs)
-        .hasSampleSize(12)
-        .hasSampleLabelNames("label_a")
-        .hasTypeOfHistogram() // Required for following, histogram specific asserts
-        .hasSampleCountValue(labelValues("value_a"), 2)
-        .hasSampleSumValue(labelValues("value_a"), 40)
-        .hasSampleCountValue(labelValues("value_b"), 2)
-        .hasSampleSumValue(labelValues("value_b"), 40)
-        .hasSampleBucketValue(labelValues("value_a"), 10, 1) // Histogram bucket assertions
-        ...
-        .hasSampleBucketValue(labelValues("value_b"), Double.POSITIVE_INFINITY, 2)
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_histogram");
+assertThat(snapshot)
+        .hasDataPointSize(2)
+        .hasLabelNames("label_a")
+        .hasTypeOfHistogram() // Required for histogram-specific asserts
+        .hasCount(labels("label_a", "value_a"), 2)
+        .hasSum(labels("label_a", "value_a"), 40)
+        .hasBucketCount(labels("label_a", "value_a"), 10, 1)
+        .hasBucketCount(labels("label_a", "value_a"), Double.POSITIVE_INFINITY, 2);
+```
+
+### StateSet
+Example for a `StateSet`:
+```java
+MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("feature_flags");
+assertThat(snapshot)
+        .hasTypeOfStateSet()
+        .hasStateTrue(labels("env", "prod"), "dark_mode")
+        .hasStateFalse(labels("env", "prod"), "beta");
 ```
 
 ## Building
 ```bash
-mvn clean install
+./mvnw clean verify
 ```
 
 ## Requirements
 
-* JDK 8+
+* JDK 21+
 
 ## License and Copyright
 
 Licensed under [Apache 2.0 License](LICENSE)
 
-Copyright 2018-2024 Marcel May and project contributors.
+Copyright 2018-2026 Marcel May and project contributors.
