@@ -4,7 +4,7 @@
 
     <groupId>de.m3y.prometheus.assertj</groupId>
     <artifactId>assertj-prometheus</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>AssertJ for Prometheus metrics</name>
 
@@ -17,7 +17,7 @@
         <developerConnection>scm:git:git@github.com:marcelmay/assertj-prometheus-metrics.git
         </developerConnection>
         <url>https://github.com/marcelmay/assertj-prometheus-metrics</url>
-      <tag>release-1.0.0</tag>
+      <tag>HEAD</tag>
   </scm>
 
     <issueManagement>
@@ -47,7 +47,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-12-17T06:52:05Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-17T06:52:29Z</project.build.outputTimestamp>
     </properties>
 
     <dependencies>
