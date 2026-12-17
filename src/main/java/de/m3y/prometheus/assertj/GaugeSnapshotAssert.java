@@ -1,6 +1,7 @@
 package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AssertJ support for {@link GaugeSnapshot}.
@@ -8,22 +9,22 @@ import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
  * Usage:
  * <pre>{@code
  * MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_gauge");
- * MetricSnapshotAssert.assertThat(snapshot)
+ * PrometheusAssertions.assertThat(snapshot)
  *     .hasTypeOfGauge()
  *     .hasValue(labels("env", "prod"), 42d);
  * }</pre>
  *
  * @see MetricSnapshotAssert#hasTypeOfGauge()
  */
-public class GaugeSnapshotAssert extends AbstractGaugeSnapshotAssert<GaugeSnapshotAssert> {
+public class GaugeSnapshotAssert extends AbstractGaugeSnapshotAssert<GaugeSnapshotAssert, GaugeSnapshot> {
 
     /**
-     * Creates a new assertion instance. Use {@link #assertThat(GaugeSnapshot)} or
+     * Creates a new assertion instance. Prefer {@link #assertThat(GaugeSnapshot)} or
      * {@link MetricSnapshotAssert#hasTypeOfGauge()}.
      *
      * @param actual the gauge snapshot.
      */
-    protected GaugeSnapshotAssert(GaugeSnapshot actual) {
+    public GaugeSnapshotAssert(@Nullable GaugeSnapshot actual) {
         super(actual, GaugeSnapshotAssert.class);
     }
 
@@ -33,7 +34,7 @@ public class GaugeSnapshotAssert extends AbstractGaugeSnapshotAssert<GaugeSnapsh
      * @param actual the gauge snapshot.
      * @return new assertion instance.
      */
-    public static GaugeSnapshotAssert assertThat(GaugeSnapshot actual) {
+    public static GaugeSnapshotAssert assertThat(@Nullable GaugeSnapshot actual) {
         return new GaugeSnapshotAssert(actual);
     }
 }

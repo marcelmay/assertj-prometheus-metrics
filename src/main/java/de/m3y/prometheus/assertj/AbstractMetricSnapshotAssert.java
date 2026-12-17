@@ -15,22 +15,26 @@ import io.prometheus.metrics.model.snapshots.SummarySnapshot;
 import io.prometheus.metrics.model.snapshots.Unit;
 import io.prometheus.metrics.model.snapshots.UnknownSnapshot;
 import org.assertj.core.api.AbstractAssert;
+import org.assertj.core.api.AssertFactory;
 import org.assertj.core.api.DoubleAssert;
 import org.assertj.core.api.LongAssert;
-import org.assertj.core.api.WritableAssertionInfo;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Base AssertJ assertion for Prometheus {@link MetricSnapshot}s.
  * <p>
- * Do not use directly; use {@link MetricSnapshotAssert#assertThat(MetricSnapshot)} instead.
+ * Do not use directly; use {@link PrometheusAssertions#assertThat(MetricSnapshot)} or
+ * {@link MetricSnapshotAssert#assertThat(MetricSnapshot)} instead.
  *
  * @param <SELF>   the self type for fluent chaining.
  * @param <ACTUAL> the concrete {@link MetricSnapshot} type.
+ * @see PrometheusAssertions#assertThat(MetricSnapshot)
  * @see MetricSnapshotAssert#assertThat(MetricSnapshot)
  */
 public abstract class AbstractMetricSnapshotAssert<
@@ -44,23 +48,19 @@ public abstract class AbstractMetricSnapshotAssert<
      * @param actual   the metric snapshot to assert.
      * @param selfType the concrete assertion class.
      */
-    protected AbstractMetricSnapshotAssert(ACTUAL actual, Class<?> selfType) {
+    protected AbstractMetricSnapshotAssert(@Nullable ACTUAL actual, Class<?> selfType) {
         super(actual, selfType);
     }
 
-    SELF copyAssertionStateFrom(AbstractMetricSnapshotAssert<?, ?> source) {
-        WritableAssertionInfo sourceInfo = source.getWritableAssertionInfo();
-        WritableAssertionInfo targetInfo = getWritableAssertionInfo();
-        if (sourceInfo.description() != null) {
-            targetInfo.description(sourceInfo.description());
-        }
-        if (sourceInfo.overridingErrorMessage() != null) {
-            targetInfo.overridingErrorMessage(sourceInfo.overridingErrorMessage());
-        }
-        if (sourceInfo.representation() != null) {
-            targetInfo.useRepresentation(sourceInfo.representation());
-        }
-        return myself;
+    /**
+     * Publicly exposes {@link AbstractAssert#extracting(Function, AssertFactory)} so AssertJ
+     * {@link org.assertj.core.api.SoftAssertions} proxies narrowed and navigated assertions.
+     */
+    @Override
+    public <T, ASSERT extends AbstractAssert<?, ?>> ASSERT extracting(
+            Function<? super ACTUAL, ? extends T> extractor,
+            AssertFactory<T, ASSERT> assertFactory) {
+        return super.extracting(extractor, assertFactory);
     }
 
     /**
@@ -71,12 +71,18 @@ public abstract class AbstractMetricSnapshotAssert<
      * @return {@code this} assertion object.
      */
     public SELF hasName(String expectedName) {
+        Objects.requireNonNull(expectedName, "expectedName must not be null");
         isNotNull();
         MetricMetadata metadata = actual.getMetadata();
         if (!Objects.equals(metadata.getName(), expectedName)
                 && !Objects.equals(metadata.getPrometheusName(), expectedName)) {
-            failWithMessage("Expected MetricSnapshot name to be <%s> but was <%s>",
-                    expectedName, metadata.getName());
+            if (Objects.equals(metadata.getName(), metadata.getPrometheusName())) {
+                failWithMessage("Expected MetricSnapshot name to be <%s> but was <%s>",
+                        expectedName, metadata.getName());
+            } else {
+                failWithMessage("Expected MetricSnapshot name to be <%s> but was <%s> (prometheusName: <%s>)",
+                        expectedName, metadata.getName(), metadata.getPrometheusName());
+            }
         }
         return myself;
     }
@@ -84,10 +90,10 @@ public abstract class AbstractMetricSnapshotAssert<
     /**
      * Verifies the metric help text.
      *
-     * @param expectedHelp the expected help text.
+     * @param expectedHelp the expected help text (may be {@code null} to assert no help).
      * @return {@code this} assertion object.
      */
-    public SELF hasHelp(String expectedHelp) {
+    public SELF hasHelp(@Nullable String expectedHelp) {
         isNotNull();
         String actualHelp = actual.getMetadata().getHelp();
         if (!Objects.equals(actualHelp, expectedHelp)) {
@@ -103,7 +109,7 @@ public abstract class AbstractMetricSnapshotAssert<
      * @param expectedUnit the expected unit (may be {@code null} to assert no unit).
      * @return {@code this} assertion object.
      */
-    public SELF hasUnit(Unit expectedUnit) {
+    public SELF hasUnit(@Nullable Unit expectedUnit) {
         isNotNull();
         Unit actualUnit = actual.getMetadata().getUnit();
         if (!Objects.equals(actualUnit, expectedUnit)) {
@@ -114,12 +120,22 @@ public abstract class AbstractMetricSnapshotAssert<
     }
 
     /**
+     * Verifies that the metric has no unit ({@code null}).
+     *
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoUnit() {
+        return hasUnit(null);
+    }
+
+    /**
      * Verifies the {@link MetricType} of the snapshot.
      *
      * @param type the expected metric type.
      * @return {@code this} assertion object.
      */
     public SELF hasType(MetricType type) {
+        Objects.requireNonNull(type, "type must not be null");
         isNotNull();
         MetricType actualType = resolveMetricType(actual);
         if (!Objects.equals(actualType, type)) {
@@ -147,6 +163,15 @@ public abstract class AbstractMetricSnapshotAssert<
     }
 
     /**
+     * Verifies that no data points exist.
+     *
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoDataPoints() {
+        return hasDataPointSize(0);
+    }
+
+    /**
      * Verifies the number of data points in this snapshot.
      * <p>
      * Note: In Prometheus Java client 1.x, each data point represents one unique label combination
@@ -170,7 +195,10 @@ public abstract class AbstractMetricSnapshotAssert<
     }
 
     /**
-     * Verifies the label names of the snapshot's data points (order-independent).
+     * Verifies the label names of all data points in this snapshot (order-independent).
+     * <p>
+     * Note: Because {@link MetricMetadata} does not store label names in Prometheus Java Client 1.x,
+     * this assertion requires at least one data point to exist.
      *
      * @param labelNames the expected label names (empty to assert no labels).
      * @return {@code this} assertion object.
@@ -181,7 +209,9 @@ public abstract class AbstractMetricSnapshotAssert<
         for (DataPointSnapshot dp : actual.getDataPoints()) {
             List<String> actualLabelNames = dp.getLabels().stream().map(Label::getName).toList();
             try {
-                org.assertj.core.api.Assertions.assertThat(actualLabelNames).containsExactlyInAnyOrder(labelNames);
+                org.assertj.core.api.Assertions.assertThat(actualLabelNames)
+                        .withRepresentation(info.representation())
+                        .containsExactlyInAnyOrder(labelNames);
             } catch (AssertionError ae) {
                 if (labelNames.length == 0) {
                     failWithMessage("Expected MetricSnapshot %s data points to have no labels: %s",
@@ -192,6 +222,106 @@ public abstract class AbstractMetricSnapshotAssert<
                 }
             }
         }
+        return myself;
+    }
+
+    /**
+     * Verifies that a data point exists with the exact given {@link Labels}.
+     *
+     * @param labels the expected labels.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasLabels(Labels labels) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        isNotNull();
+        findDataPoint(actual.getDataPoints(), labels);
+        return myself;
+    }
+
+    /**
+     * Verifies that no data point exists with the exact given {@link Labels}.
+     *
+     * @param labels the unexpected labels.
+     * @return {@code this} assertion object.
+     */
+    public SELF doesNotHaveLabels(Labels labels) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        isNotNull();
+        List<? extends DataPointSnapshot> dataPoints = actual.getDataPoints();
+        if (dataPoints != null) {
+            DataPointSnapshot match = findDataPointOrNull(dataPoints, labels);
+            if (match != null) {
+                failWithMessage("Expected MetricSnapshot %s not to contain data point with labels %s, but found:\n%s",
+                        metricName(), formatLabels(labels), toPrettyString(List.of(match)));
+            }
+        }
+        return myself;
+    }
+
+    /**
+     * Verifies that a data point exists with the given positional label values
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues the expected label values (empty to assert a data point with no labels).
+     * @return {@code this} assertion object.
+     */
+    public SELF hasLabelValues(String... labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        return hasLabelValues(List.of(labelValues));
+    }
+
+    /**
+     * Verifies that a data point exists with the given positional label values
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues the expected label values.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasLabelValues(List<String> labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        isNotNull();
+        findDataPoint(actual.getDataPoints(), labelValues);
+        return myself;
+    }
+
+    /**
+     * Verifies that no data point exists with the given positional label values
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues the unexpected label values.
+     * @return {@code this} assertion object.
+     */
+    public SELF doesNotHaveLabelValues(List<String> labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        isNotNull();
+        List<? extends DataPointSnapshot> dataPoints = actual.getDataPoints();
+        if (dataPoints != null) {
+            DataPointSnapshot match = findDataPointOrNull(dataPoints, labelValues);
+            if (match != null) {
+                failWithMessage("Expected MetricSnapshot %s not to contain data point with label values %s, but found:\n%s",
+                        metricName(), labelValues, toPrettyString(List.of(match)));
+            }
+        }
+        return myself;
+    }
+
+    /**
+     * Verifies that at least one data point contains all of the given {@code partialLabels}
+     * (additional labels on the data point are allowed).
+     *
+     * @param partialLabels the subset of labels that must be present on a data point.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasAnyDataPointWithLabels(Labels partialLabels) {
+        Objects.requireNonNull(partialLabels, "partialLabels must not be null");
+        hasAnyDataPoints();
+        for (DataPointSnapshot dp : actual.getDataPoints()) {
+            if (containsAllLabels(dp.getLabels(), partialLabels)) {
+                return myself;
+            }
+        }
+        failWithMessage("Expected MetricSnapshot %s to have a data point containing labels %s, but data points were:\n%s",
+                metricName(), formatLabels(partialLabels), toPrettyString(actual.getDataPoints()));
         return myself;
     }
 
@@ -234,6 +364,8 @@ public abstract class AbstractMetricSnapshotAssert<
      * @return {@code this} assertion object.
      */
     public SELF hasCreatedTimestamp(Labels labels, Consumer<? super LongAssert> timestampAssert) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        Objects.requireNonNull(timestampAssert, "timestampAssert must not be null");
         isNotNull();
         DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
         assertCreatedTimestamp(dp, timestampAssert);
@@ -261,14 +393,165 @@ public abstract class AbstractMetricSnapshotAssert<
      * @return {@code this} assertion object.
      */
     public SELF hasCreatedTimestamp(List<String> labelValues, Consumer<? super LongAssert> timestampAssert) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        Objects.requireNonNull(timestampAssert, "timestampAssert must not be null");
         isNotNull();
         DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
         assertCreatedTimestamp(dp, timestampAssert);
         return myself;
     }
 
-    private void assertCreatedTimestamp(DataPointSnapshot dp, Consumer<? super LongAssert> timestampAssert) {
+    /**
+     * Verifies that the unlabeled data point has no created timestamp.
+     *
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoCreatedTimestamp() {
+        return hasNoCreatedTimestamp(Labels.EMPTY);
+    }
+
+    /**
+     * Verifies that the data point matching {@code labels} has no created timestamp.
+     *
+     * @param labels the expected labels.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoCreatedTimestamp(Labels labels) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
+        assertNoCreatedTimestamp(dp);
+        return myself;
+    }
+
+    /**
+     * Verifies that the data point matching positional {@code labelValues} has no created timestamp.
+     *
+     * @param labelValues the expected label values.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoCreatedTimestamp(List<String> labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
+        assertNoCreatedTimestamp(dp);
+        return myself;
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the unlabeled data point.
+     *
+     * @param expectedTimestampMillis the expected scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(long expectedTimestampMillis) {
+        return hasScrapeTimestamp(Labels.EMPTY, la -> la.isEqualTo(expectedTimestampMillis));
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the unlabeled data point.
+     *
+     * @param timestampAssert AssertJ assertion for the scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(Consumer<? super LongAssert> timestampAssert) {
+        return hasScrapeTimestamp(Labels.EMPTY, timestampAssert);
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the data point matching {@code labels}.
+     *
+     * @param labels                  the expected labels.
+     * @param expectedTimestampMillis the expected scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(Labels labels, long expectedTimestampMillis) {
+        return hasScrapeTimestamp(labels, la -> la.isEqualTo(expectedTimestampMillis));
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the data point matching {@code labels}.
+     *
+     * @param labels          the expected labels.
+     * @param timestampAssert AssertJ assertion for the scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(Labels labels, Consumer<? super LongAssert> timestampAssert) {
+        Objects.requireNonNull(labels, "labels must not be null");
         Objects.requireNonNull(timestampAssert, "timestampAssert must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
+        assertScrapeTimestamp(dp, timestampAssert);
+        return myself;
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the data point matching positional {@code labelValues}
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues             the expected label values.
+     * @param expectedTimestampMillis the expected scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(List<String> labelValues, long expectedTimestampMillis) {
+        return hasScrapeTimestamp(labelValues, la -> la.isEqualTo(expectedTimestampMillis));
+    }
+
+    /**
+     * Verifies the scrape timestamp (in milliseconds) of the data point matching positional {@code labelValues}
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues     the expected label values.
+     * @param timestampAssert AssertJ assertion for the scrape timestamp in milliseconds.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasScrapeTimestamp(List<String> labelValues, Consumer<? super LongAssert> timestampAssert) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        Objects.requireNonNull(timestampAssert, "timestampAssert must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
+        assertScrapeTimestamp(dp, timestampAssert);
+        return myself;
+    }
+
+    /**
+     * Verifies that the unlabeled data point has no scrape timestamp.
+     *
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoScrapeTimestamp() {
+        return hasNoScrapeTimestamp(Labels.EMPTY);
+    }
+
+    /**
+     * Verifies that the data point matching {@code labels} has no scrape timestamp.
+     *
+     * @param labels the expected labels.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoScrapeTimestamp(Labels labels) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
+        assertNoScrapeTimestamp(dp);
+        return myself;
+    }
+
+    /**
+     * Verifies that the data point matching positional {@code labelValues} has no scrape timestamp.
+     *
+     * @param labelValues the expected label values.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasNoScrapeTimestamp(List<String> labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        isNotNull();
+        DataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
+        assertNoScrapeTimestamp(dp);
+        return myself;
+    }
+
+    private void assertCreatedTimestamp(DataPointSnapshot dp, Consumer<? super LongAssert> timestampAssert) {
         if (!dp.hasCreatedTimestamp()) {
             failWithMessage("Expected %s%s to have a created timestamp, but none was set",
                     metricName(), formatLabels(dp.getLabels()));
@@ -276,24 +559,49 @@ public abstract class AbstractMetricSnapshotAssert<
         assertLongValue("created timestamp", dp.getLabels(), dp.getCreatedTimestampMillis(), timestampAssert);
     }
 
+    private void assertNoCreatedTimestamp(DataPointSnapshot dp) {
+        if (dp.hasCreatedTimestamp()) {
+            failWithMessage("Expected %s%s not to have a created timestamp, but was <%s>",
+                    metricName(), formatLabels(dp.getLabels()), dp.getCreatedTimestampMillis());
+        }
+    }
+
+    private void assertScrapeTimestamp(DataPointSnapshot dp, Consumer<? super LongAssert> timestampAssert) {
+        if (!dp.hasScrapeTimestamp()) {
+            failWithMessage("Expected %s%s to have a scrape timestamp, but none was set",
+                    metricName(), formatLabels(dp.getLabels()));
+        }
+        assertLongValue("scrape timestamp", dp.getLabels(), dp.getScrapeTimestampMillis(), timestampAssert);
+    }
+
+    private void assertNoScrapeTimestamp(DataPointSnapshot dp) {
+        if (dp.hasScrapeTimestamp()) {
+            failWithMessage("Expected %s%s not to have a scrape timestamp, but was <%s>",
+                    metricName(), formatLabels(dp.getLabels()), dp.getScrapeTimestampMillis());
+        }
+    }
+
     /**
      * Finds the data point matching the exact {@link Labels}, failing the assertion if none exists.
      *
      * @param dataPoints     the data points to search.
-     * @param expectedLabels the expected labels.
+     * @param expectedLabels the expected labels (must not be {@code null}).
      * @param <DP>           the data point type.
      * @return the matching data point.
      */
-    protected <DP extends DataPointSnapshot> DP findDataPoint(List<DP> dataPoints, Labels expectedLabels) {
-        hasAnyDataPoints();
-        Labels target = expectedLabels != null ? expectedLabels : Labels.EMPTY;
-        for (DP dp : dataPoints) {
-            if (dp.getLabels().equals(target)) {
-                return dp;
-            }
+    protected <DP extends DataPointSnapshot> DP findDataPoint(@Nullable List<DP> dataPoints, Labels expectedLabels) {
+        Objects.requireNonNull(expectedLabels, "expectedLabels must not be null");
+        isNotNull();
+        if (dataPoints == null || dataPoints.isEmpty()) {
+            throw failure("Expected one or more MetricSnapshot %s data points but was <%s>",
+                    metricName(), dataPoints);
+        }
+        DP match = findDataPointOrNull(dataPoints, expectedLabels);
+        if (match != null) {
+            return match;
         }
         throw failure("Expected %s%s in data points:\n%s",
-                metricName(), formatLabels(target), toPrettyString(dataPoints));
+                metricName(), formatLabels(expectedLabels), toPrettyString(dataPoints));
     }
 
     /**
@@ -301,19 +609,42 @@ public abstract class AbstractMetricSnapshotAssert<
      * sorted label names in {@link Labels}), failing the assertion if none exists.
      *
      * @param dataPoints          the data points to search.
-     * @param expectedLabelValues the expected label values.
+     * @param expectedLabelValues the expected label values (must not be {@code null}).
      * @param <DP>                the data point type.
      * @return the matching data point.
      */
-    protected <DP extends DataPointSnapshot> DP findDataPoint(List<DP> dataPoints, List<String> expectedLabelValues) {
-        hasAnyDataPoints();
-        List<String> targetValues = expectedLabelValues != null ? expectedLabelValues : List.of();
+    protected <DP extends DataPointSnapshot> DP findDataPoint(@Nullable List<DP> dataPoints, List<String> expectedLabelValues) {
+        Objects.requireNonNull(expectedLabelValues, "expectedLabelValues must not be null");
+        isNotNull();
+        if (dataPoints == null || dataPoints.isEmpty()) {
+            throw failure("Expected one or more MetricSnapshot %s data points but was <%s>",
+                    metricName(), dataPoints);
+        }
+        DP match = findDataPointOrNull(dataPoints, expectedLabelValues);
+        if (match != null) {
+            return match;
+        }
+        Labels firstLabels = dataPoints.getFirst().getLabels();
+        throw failure("Expected %s{%s} in data points:\n%s",
+                metricName(), joinLabelNamesAndValues(firstLabels, expectedLabelValues), toPrettyString(dataPoints));
+    }
+
+    static <DP extends DataPointSnapshot> @Nullable DP findDataPointOrNull(List<DP> dataPoints, Labels expectedLabels) {
+        for (DP dp : dataPoints) {
+            if (dp.getLabels().equals(expectedLabels)) {
+                return dp;
+            }
+        }
+        return null;
+    }
+
+    static <DP extends DataPointSnapshot> @Nullable DP findDataPointOrNull(List<DP> dataPoints, List<String> expectedLabelValues) {
         for (DP dp : dataPoints) {
             Labels dpLabels = dp.getLabels();
-            if (dpLabels.size() == targetValues.size()) {
+            if (dpLabels.size() == expectedLabelValues.size()) {
                 boolean match = true;
                 for (int i = 0; i < dpLabels.size(); i++) {
-                    if (!Objects.equals(dpLabels.getValue(i), targetValues.get(i))) {
+                    if (!Objects.equals(dpLabels.getValue(i), expectedLabelValues.get(i))) {
                         match = false;
                         break;
                     }
@@ -323,31 +654,40 @@ public abstract class AbstractMetricSnapshotAssert<
                 }
             }
         }
-        Labels firstLabels = dataPoints.getFirst().getLabels();
-        throw failure("Expected %s{%s} in data points:\n%s",
-                metricName(), joinLabelNamesAndValues(firstLabels, targetValues), toPrettyString(dataPoints));
+        return null;
+    }
+
+    static boolean containsAllLabels(Labels actualLabels, Labels requiredLabels) {
+        for (int i = 0; i < requiredLabels.size(); i++) {
+            String name = requiredLabels.getName(i);
+            String expectedValue = requiredLabels.getValue(i);
+            if (!actualLabels.contains(name) || !Objects.equals(actualLabels.get(name), expectedValue)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
-     * Returns a {@link Consumer} that asserts equality using {@link Double#valueOf(double)} so that
-     * {@link Double#NaN} matches {@link Double#NaN} (AssertJ's primitive {@code isEqualTo(double)}
-     * compares with {@code ==}, which fails for {@code NaN}).
+     * Returns a {@link Consumer} that asserts equality on a {@link DoubleAssert} such that
+     * {@link Double#NaN} matches {@link Double#NaN} via {@link DoubleAssert#isNaN()}, while
+     * non-NaN values use primitive {@link DoubleAssert#isEqualTo(double)} (so {@code -0.0 == +0.0}).
      *
      * @param expected the expected value.
      * @return the equality assertion consumer.
      */
     protected static Consumer<DoubleAssert> doubleEqualTo(double expected) {
-        return da -> da.isEqualTo(Double.valueOf(expected));
+        return Double.isNaN(expected) ? DoubleAssert::isNaN : da -> da.isEqualTo(expected);
     }
 
     /**
      * Applies a {@link DoubleAssert} consumer to {@code actualValue}, wrapping any {@link AssertionError}
      * with metric and label context.
      *
-     * @param description  the field description (e.g. "value", "sum", "quantile 0.9").
-     * @param labels       the data point labels.
-     * @param actualValue  the actual double value.
-     * @param valueAssert  the assertion consumer.
+     * @param description the field description (e.g. "value", "sum", "quantile 0.9").
+     * @param labels      the data point labels.
+     * @param actualValue the actual double value.
+     * @param valueAssert the assertion consumer.
      */
     protected void assertDoubleValue(String description,
                                      Labels labels,
@@ -355,7 +695,9 @@ public abstract class AbstractMetricSnapshotAssert<
                                      Consumer<? super DoubleAssert> valueAssert) {
         Objects.requireNonNull(valueAssert, "valueAssert must not be null");
         try {
-            valueAssert.accept(new DoubleAssert(actualValue));
+            DoubleAssert doubleAssert = new DoubleAssert(actualValue);
+            doubleAssert.withRepresentation(info.representation());
+            valueAssert.accept(doubleAssert);
         } catch (AssertionError ae) {
             failWithMessage("Unexpected %s for %s%s: %s",
                     description, metricName(), formatLabels(labels), ae.getMessage());
@@ -366,10 +708,10 @@ public abstract class AbstractMetricSnapshotAssert<
      * Applies a {@link LongAssert} consumer to {@code actualValue}, wrapping any {@link AssertionError}
      * with metric and label context.
      *
-     * @param description  the field description (e.g. "count", "bucket le=10.0 count").
-     * @param labels       the data point labels.
-     * @param actualValue  the actual long value.
-     * @param valueAssert  the assertion consumer.
+     * @param description the field description (e.g. "count", "bucket le=10.0 count").
+     * @param labels      the data point labels.
+     * @param actualValue the actual long value.
+     * @param valueAssert the assertion consumer.
      */
     protected void assertLongValue(String description,
                                    Labels labels,
@@ -377,7 +719,9 @@ public abstract class AbstractMetricSnapshotAssert<
                                    Consumer<? super LongAssert> valueAssert) {
         Objects.requireNonNull(valueAssert, "valueAssert must not be null");
         try {
-            valueAssert.accept(new LongAssert(actualValue));
+            LongAssert longAssert = new LongAssert(actualValue);
+            longAssert.withRepresentation(info.representation());
+            valueAssert.accept(longAssert);
         } catch (AssertionError ae) {
             failWithMessage("Unexpected %s for %s%s: %s",
                     description, metricName(), formatLabels(labels), ae.getMessage());
@@ -396,10 +740,11 @@ public abstract class AbstractMetricSnapshotAssert<
     /**
      * Resolves the {@link MetricType} for a {@link MetricSnapshot}.
      *
-     * @param snapshot the snapshot.
+     * @param snapshot the snapshot (must not be {@code null}).
      * @return the corresponding {@link MetricType}.
      */
     protected static MetricType resolveMetricType(MetricSnapshot snapshot) {
+        Objects.requireNonNull(snapshot, "snapshot must not be null");
         return switch (snapshot) {
             case CounterSnapshot ignored -> MetricType.COUNTER;
             case GaugeSnapshot ignored -> MetricType.GAUGE;
@@ -419,11 +764,7 @@ public abstract class AbstractMetricSnapshotAssert<
      * @return formatted label string.
      */
     protected static String formatLabels(Labels labels) {
-        StringJoiner joiner = new StringJoiner(", ", "{", "}");
-        for (int i = 0; i < labels.size(); i++) {
-            joiner.add(labels.getName(i) + "=" + labels.getValue(i));
-        }
-        return joiner.toString();
+        return PrometheusRepresentation.formatLabels(labels);
     }
 
     /**
@@ -433,33 +774,7 @@ public abstract class AbstractMetricSnapshotAssert<
      * @return pretty-printed representation.
      */
     protected String toPrettyString(List<? extends DataPointSnapshot> dataPoints) {
-        StringJoiner joiner = new StringJoiner(",\n", "[", "]");
-        for (DataPointSnapshot dp : dataPoints) {
-            StringBuilder entry = new StringBuilder();
-            entry.append(metricName()).append(formatLabels(dp.getLabels()));
-            switch (dp) {
-                case CounterSnapshot.CounterDataPointSnapshot c -> entry.append(' ').append(c.getValue());
-                case GaugeSnapshot.GaugeDataPointSnapshot g -> entry.append(' ').append(g.getValue());
-                case UnknownSnapshot.UnknownDataPointSnapshot u -> entry.append(' ').append(u.getValue());
-                case InfoSnapshot.InfoDataPointSnapshot ignored -> entry.append(" 1");
-                case SummarySnapshot.SummaryDataPointSnapshot s ->
-                        entry.append(" count=").append(s.getCount()).append(", sum=").append(s.getSum());
-                case HistogramSnapshot.HistogramDataPointSnapshot h ->
-                        entry.append(" count=").append(h.getCount()).append(", sum=").append(h.getSum());
-                case StateSetSnapshot.StateSetDataPointSnapshot ss -> {
-                    StringJoiner states = new StringJoiner(", ", " [", "]");
-                    for (int i = 0; i < ss.size(); i++) {
-                        states.add(ss.getName(i) + "=" + ss.isTrue(i));
-                    }
-                    entry.append(states);
-                }
-                default -> {
-                    // Nothing extra
-                }
-            }
-            joiner.add(entry);
-        }
-        return joiner.toString();
+        return PrometheusRepresentation.toPrettyString(metricName(), dataPoints);
     }
 
     private static String joinLabelNamesAndValues(Labels labelNamesSource, List<String> labelValues) {

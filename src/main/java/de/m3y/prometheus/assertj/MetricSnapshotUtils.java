@@ -79,15 +79,23 @@ public final class MetricSnapshotUtils {
         Objects.requireNonNull(name, "name must not be null");
         List<String> availableNames = new ArrayList<>();
         for (MetricSnapshot snapshot : metricSnapshots) {
+            if (snapshot == null) {
+                continue;
+            }
             MetricMetadata metadata = snapshot.getMetadata();
             if (name.equals(metadata.getName()) || name.equals(metadata.getPrometheusName())) {
                 return snapshot;
             }
             availableNames.add(metadata.getName());
         }
-        final String[] similar = StringUtils.similar(name, availableNames.toArray(String[]::new), 5);
-        throw new IllegalArgumentException(
-                "No MetricSnapshot found by name " + name +
-                        ", closest names are " + Arrays.toString(similar));
+        throw new IllegalArgumentException(formatMetricNotFoundMessage(name, availableNames));
+    }
+
+    static String formatMetricNotFoundMessage(String name, List<String> availableNames) {
+        if (availableNames.isEmpty()) {
+            return "No MetricSnapshot found by name <" + name + "> (no metrics available)";
+        }
+        String[] similar = StringUtils.similar(name, availableNames.toArray(String[]::new), 5);
+        return "No MetricSnapshot found by name <" + name + ">, closest names are " + Arrays.toString(similar);
     }
 }

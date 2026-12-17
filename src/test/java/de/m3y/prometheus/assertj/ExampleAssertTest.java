@@ -2,29 +2,29 @@ package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.instrumentation.jvm.JvmRuntimeInfoMetric;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
-import io.prometheus.metrics.model.snapshots.MetricSnapshot;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
-import static de.m3y.prometheus.assertj.MetricSnapshotAssert.assertThat;
-import static de.m3y.prometheus.assertj.MetricSnapshotAssert.labels;
-import static de.m3y.prometheus.assertj.MetricSnapshotAssert.labelValues;
+import static de.m3y.prometheus.assertj.PrometheusAssertions.assertThat;
+import static de.m3y.prometheus.assertj.PrometheusAssertions.labelValues;
+import static de.m3y.prometheus.assertj.PrometheusAssertions.labels;
 
 /**
  * Example test for {@link JvmRuntimeInfoMetric}.
  */
-public class ExampleAssertTest {
+class ExampleAssertTest {
     @Test
-    public void testJvmRuntimeInfoMetric() {
+    void testJvmRuntimeInfoMetric() {
         PrometheusRegistry registry = new PrometheusRegistry();
         JvmRuntimeInfoMetric.builder().register(registry);
 
-        // Verify jvm_runtime_info (metadata name is "jvm_runtime")
-        MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot(registry, "jvm_runtime");
         String runtime = System.getProperty("java.runtime.name", "unknown");
         String vendor = System.getProperty("java.vm.vendor", "unknown");
         String version = System.getProperty("java.runtime.version", "unknown");
 
-        assertThat(snapshot)
+        // Verify jvm_runtime_info (metadata name is "jvm_runtime") directly via registry
+        assertThat(registry)
+                .containsMetric("jvm_runtime")
+                .metric("jvm_runtime")
                 .hasTypeOfInfo()
                 .hasLabelNames("vendor", "runtime", "version")
                 .hasLabels(labels(

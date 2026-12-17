@@ -3,8 +3,8 @@ package de.m3y.prometheus.assertj;
 import io.prometheus.metrics.core.metrics.Summary;
 import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import io.prometheus.metrics.model.snapshots.MetricSnapshot;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import static de.m3y.prometheus.assertj.MetricSnapshotAssert.assertThat;
 import static de.m3y.prometheus.assertj.MetricSnapshotAssert.labelValues;
@@ -12,14 +12,14 @@ import static de.m3y.prometheus.assertj.MetricSnapshotAssert.labels;
 import static de.m3y.prometheus.assertj.MetricSnapshotAssertTest.expectAssertionError;
 import static de.m3y.prometheus.assertj.MetricSnapshotUtils.getMetricSnapshot;
 
-public class SummarySnapshotAssertTest {
-    @Before
-    public void setUp() {
+class SummarySnapshotAssertTest {
+    @BeforeEach
+    void setUp() {
         PrometheusRegistry.defaultRegistry.clear();
     }
 
     @Test
-    public void testSummaryHasQuantile() {
+    void testSummaryHasQuantile() {
         Summary summary = Summary.builder()
                 .name("test_summary_quantiles").help("help")
                 .quantile(0.5, 0.05)
@@ -29,6 +29,7 @@ public class SummarySnapshotAssertTest {
         MetricSnapshot snapshot = getMetricSnapshot("test_summary_quantiles");
         assertThat(snapshot)
                 .hasTypeOfSummary()
+                .hasQuantiles(0.5, 0.9, 0.99)
                 .hasQuantile(0.5, Double.NaN)
                 .hasQuantile(0.9, Double.NaN)
                 .hasQuantile(0.99, Double.NaN)
@@ -38,8 +39,9 @@ public class SummarySnapshotAssertTest {
                 .hasSum(da -> da.isEqualTo(0));
 
         // Should fail:
-        expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary().hasQuantile(0.1, 5));
-        expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary().hasQuantile(0.5, da -> da.isEqualTo(5)));
+        expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary().hasQuantile(0.1, 5), "available quantiles");
+        expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary().hasQuantile(0.5, da -> da.isEqualTo(5)), "quantile 0.5");
+        expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary().hasQuantiles(0.5, 0.9), "quantiles");
 
         summary.observe(10);
         summary.observe(10);
@@ -50,6 +52,7 @@ public class SummarySnapshotAssertTest {
         MetricSnapshot snapshot2 = getMetricSnapshot("test_summary_quantiles");
         assertThat(snapshot2)
                 .hasTypeOfSummary()
+                .hasQuantiles(0.5, 0.9, 0.99)
                 .hasQuantile(0.5, 10)
                 .hasQuantile(0.9, 20)
                 .hasQuantile(0.99, 20)
@@ -60,7 +63,7 @@ public class SummarySnapshotAssertTest {
     }
 
     @Test
-    public void testSummaryHasQuantileWithLabel() {
+    void testSummaryHasQuantileWithLabel() {
         Summary summary = Summary.builder()
                 .name("test_summary_quantiles_with_label").help("help")
                 .quantile(0.5, 0.05)
@@ -80,6 +83,7 @@ public class SummarySnapshotAssertTest {
         assertThat(snapshot)
                 .hasTypeOfSummary()
                 // Using Labels
+                .hasQuantiles(labels("label", "A"), 0.5, 0.9, 0.99)
                 .hasQuantile(labels("label", "A"), 0.5, 10)
                 .hasQuantile(labels("label", "A"), 0.9, 20)
                 .hasQuantile(labels("label", "A"), 0.99, 20)
@@ -94,16 +98,22 @@ public class SummarySnapshotAssertTest {
                 .hasCount(labelValues("A"), 5)
                 .hasCount(labelValues("A"), la -> la.isEqualTo(5))
                 .hasSum(labelValues("A"), 70)
-                .hasSum(labelValues("A"), da -> da.isEqualTo(70));
+                .hasSum(labelValues("A"), da -> da.isEqualTo(70))
+                // Using scoped forLabels
+                .forLabels(labels("label", "A"), dp -> dp
+                        .hasQuantiles(0.5, 0.9, 0.99)
+                        .hasQuantile(0.5, 10)
+                        .hasCount(5)
+                        .hasSum(70));
 
         // Should fail:
         expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary()
-                .hasQuantile(labels("label", "Nonexistent"), 0.1, 5));
+                .hasQuantile(labels("label", "Nonexistent"), 0.1, 5), "Nonexistent");
         expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary()
-                .hasQuantile(labelValues("Nonexistent"), 0.1, 5));
+                .hasQuantile(labelValues("Nonexistent"), 0.1, 5), "Nonexistent");
         expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary()
-                .hasQuantile(labelValues("A"), 0.1, 5));
+                .hasQuantile(labelValues("A"), 0.1, 5), "available quantiles");
         expectAssertionError(() -> assertThat(snapshot).hasTypeOfSummary()
-                .hasQuantile(labelValues("A"), 0.5, da -> da.isEqualTo(5)));
+                .hasQuantile(labelValues("A"), 0.5, da -> da.isEqualTo(5)), "quantile 0.5");
     }
 }

@@ -8,6 +8,9 @@ import java.util.Objects;
  * String helper such as for finding similar/the closest matching strings.
  */
 final class StringUtils {
+    private static final Comparator<ScoredOption> BY_DISTANCE_THEN_CONTENT =
+            Comparator.comparingInt(ScoredOption::distance).thenComparing(ScoredOption::content);
+
     private StringUtils() {
         // No instantiation
     }
@@ -23,7 +26,7 @@ final class StringUtils {
      * @param n         limit the result to at most n option values (must be {@code >= 0}).
      * @return the top n closest matching options.
      */
-    public static String[] similar(String reference, String[] options, int n) {
+    static String[] similar(String reference, String[] options, int n) {
         Objects.requireNonNull(reference, "reference must not be null");
         Objects.requireNonNull(options, "options must not be null");
         if (n < 0) {
@@ -34,7 +37,7 @@ final class StringUtils {
             String option = Objects.requireNonNull(options[i], "options must not contain null elements");
             values[i] = new ScoredOption(option, levenshteinDistance(reference, option));
         }
-        Arrays.sort(values, Comparator.comparingInt(ScoredOption::distance));
+        Arrays.sort(values, BY_DISTANCE_THEN_CONTENT);
         String[] candidates = new String[Math.min(options.length, n)];
         for (int i = 0; i < candidates.length; i++) {
             candidates[i] = values[i].content();
@@ -43,11 +46,13 @@ final class StringUtils {
     }
 
     static int levenshteinDistance(String left, String right) {
+        if (left.length() < right.length()) {
+            String tmp = left;
+            left = right;
+            right = tmp;
+        }
         int n = left.length();
         int m = right.length();
-        if (n == 0) {
-            return m;
-        }
         if (m == 0) {
             return n;
         }

@@ -1,6 +1,7 @@
 package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.SummarySnapshot;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AssertJ support for {@link SummarySnapshot}.
@@ -8,7 +9,7 @@ import io.prometheus.metrics.model.snapshots.SummarySnapshot;
  * Usage:
  * <pre>{@code
  * MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_summary");
- * MetricSnapshotAssert.assertThat(snapshot)
+ * PrometheusAssertions.assertThat(snapshot)
  *     .hasTypeOfSummary()
  *     .hasSum(70)
  *     .hasCount(5)
@@ -18,15 +19,15 @@ import io.prometheus.metrics.model.snapshots.SummarySnapshot;
  *
  * @see MetricSnapshotAssert#hasTypeOfSummary()
  */
-public class SummarySnapshotAssert extends AbstractSummarySnapshotAssert<SummarySnapshotAssert> {
+public class SummarySnapshotAssert extends AbstractSummarySnapshotAssert<SummarySnapshotAssert, SummarySnapshot> {
 
     /**
-     * Creates a new assertion instance. Use {@link #assertThat(SummarySnapshot)} or
+     * Creates a new assertion instance. Prefer {@link #assertThat(SummarySnapshot)} or
      * {@link MetricSnapshotAssert#hasTypeOfSummary()}.
      *
      * @param actual the summary snapshot.
      */
-    protected SummarySnapshotAssert(SummarySnapshot actual) {
+    public SummarySnapshotAssert(@Nullable SummarySnapshot actual) {
         super(actual, SummarySnapshotAssert.class);
     }
 
@@ -36,7 +37,7 @@ public class SummarySnapshotAssert extends AbstractSummarySnapshotAssert<Summary
      * @param actual the summary snapshot.
      * @return new assertion instance.
      */
-    public static SummarySnapshotAssert assertThat(SummarySnapshot actual) {
+    public static SummarySnapshotAssert assertThat(@Nullable SummarySnapshot actual) {
         return new SummarySnapshotAssert(actual);
     }
 }

@@ -1,6 +1,7 @@
 package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.CounterSnapshot;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AssertJ support for {@link CounterSnapshot}.
@@ -8,22 +9,22 @@ import io.prometheus.metrics.model.snapshots.CounterSnapshot;
  * Usage:
  * <pre>{@code
  * MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_counter");
- * MetricSnapshotAssert.assertThat(snapshot)
+ * PrometheusAssertions.assertThat(snapshot)
  *     .hasTypeOfCounter()
  *     .hasValue(labels("status", "ok"), 42d);
  * }</pre>
  *
  * @see MetricSnapshotAssert#hasTypeOfCounter()
  */
-public class CounterSnapshotAssert extends AbstractCounterSnapshotAssert<CounterSnapshotAssert> {
+public class CounterSnapshotAssert extends AbstractCounterSnapshotAssert<CounterSnapshotAssert, CounterSnapshot> {
 
     /**
-     * Creates a new assertion instance. Use {@link #assertThat(CounterSnapshot)} or
+     * Creates a new assertion instance. Prefer {@link #assertThat(CounterSnapshot)} or
      * {@link MetricSnapshotAssert#hasTypeOfCounter()}.
      *
      * @param actual the counter snapshot.
      */
-    protected CounterSnapshotAssert(CounterSnapshot actual) {
+    public CounterSnapshotAssert(@Nullable CounterSnapshot actual) {
         super(actual, CounterSnapshotAssert.class);
     }
 
@@ -33,7 +34,7 @@ public class CounterSnapshotAssert extends AbstractCounterSnapshotAssert<Counter
      * @param actual the counter snapshot.
      * @return new assertion instance.
      */
-    public static CounterSnapshotAssert assertThat(CounterSnapshot actual) {
+    public static CounterSnapshotAssert assertThat(@Nullable CounterSnapshot actual) {
         return new CounterSnapshotAssert(actual);
     }
 }

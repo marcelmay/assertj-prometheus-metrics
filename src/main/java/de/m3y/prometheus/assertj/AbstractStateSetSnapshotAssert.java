@@ -2,17 +2,22 @@ package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.Labels;
 import io.prometheus.metrics.model.snapshots.StateSetSnapshot;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Base AssertJ assertion for Prometheus {@link StateSetSnapshot}s.
  *
- * @param <SELF> the self type for fluent chaining.
+ * @param <SELF>   the self type for fluent chaining.
+ * @param <ACTUAL> the {@link StateSetSnapshot} type.
  */
-public abstract class AbstractStateSetSnapshotAssert<SELF extends AbstractStateSetSnapshotAssert<SELF>>
-        extends AbstractMetricSnapshotAssert<SELF, StateSetSnapshot> {
+public abstract class AbstractStateSetSnapshotAssert<
+        SELF extends AbstractStateSetSnapshotAssert<SELF, ACTUAL>,
+        ACTUAL extends StateSetSnapshot>
+        extends AbstractMetricSnapshotAssert<SELF, ACTUAL> {
 
     /**
      * Creates a new assertion instance.
@@ -20,8 +25,90 @@ public abstract class AbstractStateSetSnapshotAssert<SELF extends AbstractStateS
      * @param actual   the state set snapshot.
      * @param selfType the concrete assertion class.
      */
-    protected AbstractStateSetSnapshotAssert(StateSetSnapshot actual, Class<?> selfType) {
+    protected AbstractStateSetSnapshotAssert(@Nullable ACTUAL actual, Class<?> selfType) {
         super(actual, selfType);
+    }
+
+    /**
+     * Navigates to the unlabeled state set data point assertion.
+     *
+     * @return the {@link StateSetDataPointSnapshotAssert}.
+     */
+    public StateSetDataPointSnapshotAssert dataPoint() {
+        return dataPoint(Labels.EMPTY);
+    }
+
+    /**
+     * Navigates to the state set data point assertion matching {@code labels}.
+     *
+     * @param labels the expected labels.
+     * @return the {@link StateSetDataPointSnapshotAssert}.
+     */
+    public StateSetDataPointSnapshotAssert dataPoint(Labels labels) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        isNotNull();
+        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
+        return extracting(ignored -> dp, StateSetDataPointSnapshotAssert::new).withMetricName(metricName());
+    }
+
+    /**
+     * Navigates to the state set data point assertion matching positional {@code labelValues}
+     * (ordered by alphabetically sorted label names).
+     *
+     * @param labelValues the expected label values.
+     * @return the {@link StateSetDataPointSnapshotAssert}.
+     */
+    public StateSetDataPointSnapshotAssert dataPoint(List<String> labelValues) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        isNotNull();
+        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
+        return extracting(ignored -> dp, StateSetDataPointSnapshotAssert::new).withMetricName(metricName());
+    }
+
+    /**
+     * Runs scoped assertions on the unlabeled state set data point.
+     *
+     * @param dataPointAssert callback receiving the {@link StateSetDataPointSnapshotAssert}.
+     * @return {@code this} assertion object.
+     */
+    public SELF forUnlabeled(Consumer<? super StateSetDataPointSnapshotAssert> dataPointAssert) {
+        return forLabels(Labels.EMPTY, dataPointAssert);
+    }
+
+    /**
+     * Runs scoped assertions on the state set data point matching {@code labels}.
+     *
+     * @param labels          the expected labels.
+     * @param dataPointAssert callback receiving the {@link StateSetDataPointSnapshotAssert}.
+     * @return {@code this} assertion object.
+     */
+    public SELF forLabels(Labels labels, Consumer<? super StateSetDataPointSnapshotAssert> dataPointAssert) {
+        Objects.requireNonNull(labels, "labels must not be null");
+        Objects.requireNonNull(dataPointAssert, "dataPointAssert must not be null");
+        isNotNull();
+        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
+        StateSetDataPointSnapshotAssert dpa = extracting(ignored -> dp, StateSetDataPointSnapshotAssert::new)
+                .withMetricName(metricName());
+        dataPointAssert.accept(dpa);
+        return myself;
+    }
+
+    /**
+     * Runs scoped assertions on the state set data point matching positional {@code labelValues}.
+     *
+     * @param labelValues     the expected label values.
+     * @param dataPointAssert callback receiving the {@link StateSetDataPointSnapshotAssert}.
+     * @return {@code this} assertion object.
+     */
+    public SELF forLabelValues(List<String> labelValues, Consumer<? super StateSetDataPointSnapshotAssert> dataPointAssert) {
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        Objects.requireNonNull(dataPointAssert, "dataPointAssert must not be null");
+        isNotNull();
+        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
+        StateSetDataPointSnapshotAssert dpa = extracting(ignored -> dp, StateSetDataPointSnapshotAssert::new)
+                .withMetricName(metricName());
+        dataPointAssert.accept(dpa);
+        return myself;
     }
 
     /**
@@ -64,10 +151,8 @@ public abstract class AbstractStateSetSnapshotAssert<SELF extends AbstractStateS
      * @return {@code this} assertion object.
      */
     public SELF hasState(Labels labels, String stateName, boolean expectedValue) {
-        isNotNull();
-        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
-        assertState(dp, stateName, expectedValue);
-        return myself;
+        Objects.requireNonNull(stateName, "stateName must not be null");
+        return forLabels(labels, dp -> dp.hasState(stateName, expectedValue));
     }
 
     /**
@@ -102,10 +187,8 @@ public abstract class AbstractStateSetSnapshotAssert<SELF extends AbstractStateS
      * @return {@code this} assertion object.
      */
     public SELF hasState(List<String> labelValues, String stateName, boolean expectedValue) {
-        isNotNull();
-        StateSetSnapshot.StateSetDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
-        assertState(dp, stateName, expectedValue);
-        return myself;
+        Objects.requireNonNull(stateName, "stateName must not be null");
+        return forLabelValues(labelValues, dp -> dp.hasState(stateName, expectedValue));
     }
 
     /**
@@ -130,19 +213,48 @@ public abstract class AbstractStateSetSnapshotAssert<SELF extends AbstractStateS
         return hasState(labelValues, stateName, false);
     }
 
-    private void assertState(StateSetSnapshot.StateSetDataPointSnapshot dp, String stateName, boolean expectedValue) {
-        Objects.requireNonNull(stateName, "stateName must not be null");
-        for (int i = 0; i < dp.size(); i++) {
-            if (dp.getName(i).equals(stateName)) {
-                boolean actualValue = dp.isTrue(i);
-                if (actualValue != expectedValue) {
-                    failWithMessage("Expected state <%s> for %s%s to be <%s> but was <%s>",
-                            stateName, metricName(), formatLabels(dp.getLabels()), expectedValue, actualValue);
-                }
-                return;
-            }
-        }
-        failWithMessage("Expected state <%s> for %s%s, but state was not found in data point:\n%s",
-                stateName, metricName(), formatLabels(dp.getLabels()), toPrettyString(List.of(dp)));
+    /**
+     * Verifies the exact state names defined on the unlabeled data point (order-independent).
+     *
+     * @param expectedStates the expected state names.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasStates(String... expectedStates) {
+        return hasStates(Labels.EMPTY, expectedStates);
+    }
+
+    /**
+     * Verifies the exact state names defined on the data point matching {@code labels} (order-independent).
+     *
+     * @param labels         the expected labels.
+     * @param expectedStates the expected state names.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasStates(Labels labels, String... expectedStates) {
+        Objects.requireNonNull(expectedStates, "expectedStates must not be null");
+        return forLabels(labels, dp -> dp.hasStates(expectedStates));
+    }
+
+    /**
+     * Verifies that exactly the given states are {@code true} on the unlabeled data point (order-independent).
+     *
+     * @param expectedTrueStates the expected {@code true} state names.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasOnlyTrueStates(String... expectedTrueStates) {
+        return hasOnlyTrueStates(Labels.EMPTY, expectedTrueStates);
+    }
+
+    /**
+     * Verifies that exactly the given states are {@code true} on the data point matching {@code labels}
+     * (order-independent).
+     *
+     * @param labels             the expected labels.
+     * @param expectedTrueStates the expected {@code true} state names.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasOnlyTrueStates(Labels labels, String... expectedTrueStates) {
+        Objects.requireNonNull(expectedTrueStates, "expectedTrueStates must not be null");
+        return forLabels(labels, dp -> dp.hasOnlyTrueStates(expectedTrueStates));
     }
 }
