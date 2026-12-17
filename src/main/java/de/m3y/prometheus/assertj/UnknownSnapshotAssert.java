@@ -1,21 +1,22 @@
 package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.UnknownSnapshot;
+import org.jspecify.annotations.Nullable;
 
 /**
  * AssertJ support for {@link UnknownSnapshot}.
  *
  * @see MetricSnapshotAssert#hasTypeOfUnknown()
  */
-public class UnknownSnapshotAssert extends AbstractUnknownSnapshotAssert<UnknownSnapshotAssert> {
+public class UnknownSnapshotAssert extends AbstractUnknownSnapshotAssert<UnknownSnapshotAssert, UnknownSnapshot> {
 
     /**
-     * Creates a new assertion instance. Use {@link #assertThat(UnknownSnapshot)} or
+     * Creates a new assertion instance. Prefer {@link #assertThat(UnknownSnapshot)} or
      * {@link MetricSnapshotAssert#hasTypeOfUnknown()}.
      *
      * @param actual the unknown snapshot.
      */
-    protected UnknownSnapshotAssert(UnknownSnapshot actual) {
+    public UnknownSnapshotAssert(@Nullable UnknownSnapshot actual) {
         super(actual, UnknownSnapshotAssert.class);
     }
 
@@ -25,7 +26,7 @@ public class UnknownSnapshotAssert extends AbstractUnknownSnapshotAssert<Unknown
      * @param actual the unknown snapshot.
      * @return new assertion instance.
      */
-    public static UnknownSnapshotAssert assertThat(UnknownSnapshot actual) {
+    public static UnknownSnapshotAssert assertThat(@Nullable UnknownSnapshot actual) {
         return new UnknownSnapshotAssert(actual);
     }
 }

@@ -1,22 +1,24 @@
 package de.m3y.prometheus.assertj;
 
 import io.prometheus.metrics.model.snapshots.Labels;
-import io.prometheus.metrics.model.snapshots.Quantile;
-import io.prometheus.metrics.model.snapshots.Quantiles;
 import io.prometheus.metrics.model.snapshots.SummarySnapshot;
 import org.assertj.core.api.DoubleAssert;
+import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
  * Base AssertJ assertion for Prometheus {@link SummarySnapshot}s.
  *
- * @param <SELF> the self type for fluent chaining.
+ * @param <SELF>   the self type for fluent chaining.
+ * @param <ACTUAL> the {@link SummarySnapshot} type.
  */
-public abstract class AbstractSummarySnapshotAssert<SELF extends AbstractSummarySnapshotAssert<SELF>>
-        extends AbstractDistributionSnapshotAssert<SELF, SummarySnapshot, SummarySnapshot.SummaryDataPointSnapshot> {
+public abstract class AbstractSummarySnapshotAssert<
+        SELF extends AbstractSummarySnapshotAssert<SELF, ACTUAL>,
+        ACTUAL extends SummarySnapshot>
+        extends AbstractDistributionSnapshotAssert<SELF, ACTUAL, SummarySnapshot.SummaryDataPointSnapshot, SummaryDataPointSnapshotAssert> {
 
     /**
      * Creates a new assertion instance.
@@ -24,13 +26,19 @@ public abstract class AbstractSummarySnapshotAssert<SELF extends AbstractSummary
      * @param actual   the summary snapshot.
      * @param selfType the concrete assertion class.
      */
-    protected AbstractSummarySnapshotAssert(SummarySnapshot actual, Class<?> selfType) {
+    protected AbstractSummarySnapshotAssert(@Nullable ACTUAL actual, Class<?> selfType) {
         super(actual, selfType);
     }
 
     @Override
     protected List<SummarySnapshot.SummaryDataPointSnapshot> getDistributionDataPoints() {
         return actual.getDataPoints();
+    }
+
+    @Override
+    protected SummaryDataPointSnapshotAssert createDataPointAssert(
+            SummarySnapshot.@Nullable SummaryDataPointSnapshot dataPoint) {
+        return new SummaryDataPointSnapshotAssert(dataPoint);
     }
 
     /**
@@ -76,10 +84,8 @@ public abstract class AbstractSummarySnapshotAssert<SELF extends AbstractSummary
      * @return {@code this} assertion object.
      */
     public SELF hasQuantile(Labels labels, double quantile, Consumer<? super DoubleAssert> valueAssert) {
-        isNotNull();
-        SummarySnapshot.SummaryDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labels);
-        assertQuantile(dp, quantile, valueAssert);
-        return myself;
+        Objects.requireNonNull(valueAssert, "valueAssert must not be null");
+        return forLabels(labels, dp -> dp.hasQuantile(quantile, valueAssert));
     }
 
     /**
@@ -105,27 +111,29 @@ public abstract class AbstractSummarySnapshotAssert<SELF extends AbstractSummary
      * @return {@code this} assertion object.
      */
     public SELF hasQuantile(List<String> labelValues, double quantile, Consumer<? super DoubleAssert> valueAssert) {
-        isNotNull();
-        SummarySnapshot.SummaryDataPointSnapshot dp = findDataPoint(actual.getDataPoints(), labelValues);
-        assertQuantile(dp, quantile, valueAssert);
-        return myself;
+        Objects.requireNonNull(valueAssert, "valueAssert must not be null");
+        return forLabelValues(labelValues, dp -> dp.hasQuantile(quantile, valueAssert));
     }
 
-    private void assertQuantile(SummarySnapshot.SummaryDataPointSnapshot dp,
-                                double expectedQuantile,
-                                Consumer<? super DoubleAssert> valueAssert) {
-        Quantiles quantiles = dp.getQuantiles();
-        for (Quantile q : quantiles) {
-            if (Double.compare(q.getQuantile(), expectedQuantile) == 0) {
-                assertDoubleValue("quantile " + expectedQuantile, dp.getLabels(), q.getValue(), valueAssert);
-                return;
-            }
-        }
-        List<Double> available = new ArrayList<>(quantiles.size());
-        for (Quantile q : quantiles) {
-            available.add(q.getQuantile());
-        }
-        failWithMessage("Expected quantile <%s> for %s%s, but available quantiles were %s",
-                expectedQuantile, metricName(), formatLabels(dp.getLabels()), available);
+    /**
+     * Verifies the exact ordered quantile keys present on the unlabeled data point.
+     *
+     * @param expectedQuantiles the expected quantiles in ascending order.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasQuantiles(double... expectedQuantiles) {
+        return hasQuantiles(Labels.EMPTY, expectedQuantiles);
+    }
+
+    /**
+     * Verifies the exact ordered quantile keys present on the data point matching {@code labels}.
+     *
+     * @param labels            the expected labels.
+     * @param expectedQuantiles the expected quantiles in ascending order.
+     * @return {@code this} assertion object.
+     */
+    public SELF hasQuantiles(Labels labels, double... expectedQuantiles) {
+        Objects.requireNonNull(expectedQuantiles, "expectedQuantiles must not be null");
+        return forLabels(labels, dp -> dp.hasQuantiles(expectedQuantiles));
     }
 }

@@ -7,23 +7,24 @@ import io.prometheus.metrics.model.registry.PrometheusRegistry;
 import io.prometheus.metrics.model.snapshots.CounterSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.MetricSnapshots;
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
-public class MetricSnapshotUtilsTest {
-    @Before
-    public void setUp() {
+class MetricSnapshotUtilsTest {
+    @BeforeEach
+    void setUp() {
         PrometheusRegistry.defaultRegistry.clear();
     }
 
     @Test
-    public void testGetMetricSnapshotFromDefaultRegistry() {
+    void testGetMetricSnapshotFromDefaultRegistry() {
         String name = "test_get_metric_snapshot_default";
         Counter.builder()
                 .name(name).help("example counter")
@@ -39,7 +40,15 @@ public class MetricSnapshotUtilsTest {
     }
 
     @Test
-    public void testGetMetricSnapshotFromCustomRegistry() {
+    void testGetMetricSnapshotFromEmptyRegistry() {
+        PrometheusRegistry emptyRegistry = new PrometheusRegistry();
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> MetricSnapshotUtils.getMetricSnapshot(emptyRegistry, "missing"))
+                .withMessageContaining("no metrics available");
+    }
+
+    @Test
+    void testGetMetricSnapshotFromCustomRegistry() {
         PrometheusRegistry registry = new PrometheusRegistry();
         String name = "test_get_metric_snapshot_custom";
         Counter.builder()
@@ -51,11 +60,12 @@ public class MetricSnapshotUtilsTest {
         assertThat(snapshot.getMetadata().getName()).isEqualTo(name);
 
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> MetricSnapshotUtils.getMetricSnapshot(registry, "nonexistent_metric_name"));
+                .isThrownBy(() -> MetricSnapshotUtils.getMetricSnapshot(registry, "nonexistent_metric_name"))
+                .withMessageContaining("closest names are [" + name + "]");
     }
 
     @Test
-    public void testGetMetricSnapshotWithMultiCollectorAndSnapshots() {
+    void testGetMetricSnapshotWithMultiCollectorAndSnapshots() {
         Counter c1 = Counter.builder().name("multi_counter_a").help("counter a").build();
         Counter c2 = Counter.builder().name("multi_counter_b").help("counter b").build();
         MultiCollector collector = () -> new MetricSnapshots(c1.collect(), c2.collect());
@@ -64,7 +74,7 @@ public class MetricSnapshotUtilsTest {
         assertThat(snapshot).isNotNull();
         assertThat(snapshot.getMetadata().getName()).isEqualTo("multi_counter_a");
 
-        List<CounterSnapshot> counterSnapshots = List.of(c1.collect(), c2.collect());
+        List<CounterSnapshot> counterSnapshots = Arrays.asList(null, c1.collect(), c2.collect());
         MetricSnapshot fromCollection = MetricSnapshotUtils.getMetricSnapshot(counterSnapshots, "multi_counter_b");
         assertThat(fromCollection.getMetadata().getName()).isEqualTo("multi_counter_b");
 
@@ -73,7 +83,7 @@ public class MetricSnapshotUtilsTest {
     }
 
     @Test
-    public void testGetMetricSnapshotForJvmRuntimeInfo() {
+    void testGetMetricSnapshotForJvmRuntimeInfo() {
         PrometheusRegistry registry = new PrometheusRegistry();
         JvmRuntimeInfoMetric.builder().register(registry);
 
@@ -83,7 +93,7 @@ public class MetricSnapshotUtilsTest {
     }
 
     @Test
-    public void testNullArgumentsFailFast() {
+    void testNullArgumentsFailFast() {
         assertThatNullPointerException()
                 .isThrownBy(() -> MetricSnapshotUtils.getMetricSnapshot((String) null));
         assertThatNullPointerException()

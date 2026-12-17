@@ -5,7 +5,7 @@
 This library provides AssertJ support for [Prometheus Java Client 1.x](https://github.com/prometheus/client_java) metrics (`io.prometheus:prometheus-metrics-model`),
 which simplifies testing your own (Java) exporters or applications natively exposing Prometheus metrics.
 
-> **Note:** Version `1.x` targets Prometheus Java Client `1.x` (`MetricSnapshot` / `PrometheusRegistry`). For legacy `simpleclient` (`0.16.x`), use version `0.7`.
+> **Note:** Version `1.x` targets Prometheus Java Client `1.x` (`MetricSnapshot` / `MetricSnapshots` / `PrometheusRegistry`). For legacy `simpleclient` (`0.16.x`), use version `0.7`.
 
 ## Download
 Available on [Maven Central](https://repo1.maven.org/maven2/de.m3y/prometheus/assertj/assertj-prometheus/)
@@ -19,16 +19,26 @@ Available on [Maven Central](https://repo1.maven.org/maven2/de.m3y/prometheus/as
 </dependency>
 ```
 
+## Entry Points
+
+- **`PrometheusAssertions.assertThat(...)`** — Unified standalone entry point for `PrometheusRegistry`, `MetricSnapshots`, `MultiCollector`, `Collector`, all `MetricSnapshot` types, all `DataPointSnapshot` types, and `Exemplar`.
+- **`BDDPrometheusAssertions.then(...)`** — BDD-style mirror of `PrometheusAssertions`.
+- **`PrometheusSoftAssertions`** — Soft assertions (`assertSoftly(...)` and try-with-resources) collecting all failures across registry, snapshot, data-point, and exemplar chains.
+- **`PrometheusAssertFactories`** — `InstanceOfAssertFactory` constants for use with standard `org.assertj.core.api.Assertions.assertThat(...).asInstanceOf(...)`.
+- **`PrometheusRepresentation`** — Custom AssertJ `Representation` for readable Prometheus formatting.
+
 ## Examples
 
-A basic example for [JvmRuntimeInfoMetric](https://github.com/prometheus/client_java/blob/main/prometheus-metrics-instrumentation-jvm/src/main/java/io/prometheus/metrics/instrumentation/jvm/JvmRuntimeInfoMetric.java):
+### Registry & Multi-Metric Assertions
 ```java
 PrometheusRegistry registry = new PrometheusRegistry();
 JvmRuntimeInfoMetric.builder().register(registry);
 
-// Verify jvm_runtime_info (metadata name is "jvm_runtime")
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot(registry, "jvm_runtime");
-assertThat(snapshot)
+// Verify jvm_runtime_info (metadata name is "jvm_runtime") directly from a registry
+PrometheusAssertions.assertThat(registry)
+        .containsMetric("jvm_runtime")
+        .doesNotContainMetric("unexpected_metric")
+        .metric("jvm_runtime")
         .hasTypeOfInfo()
         .hasLabelNames("vendor", "runtime", "version")
         .hasLabels(labels(
@@ -48,43 +58,40 @@ MetricSnapshot snapshot;
 // From default registry PrometheusRegistry.defaultRegistry
 snapshot = MetricSnapshotUtils.getMetricSnapshot("my_metric");
 
-// From a specific registry
+// From a specific registry, MultiCollector, or MetricSnapshots
 snapshot = MetricSnapshotUtils.getMetricSnapshot(registry, "my_metric");
-
-// From a MultiCollector or MetricSnapshots
 snapshot = MetricSnapshotUtils.getMetricSnapshot(multiCollector, "my_metric");
 snapshot = MetricSnapshotUtils.getMetricSnapshot(registry.scrape(), "my_metric");
 ```
 
-### Labels vs. Positional Label Values
-Assertions support both Prometheus `Labels` (recommended, order-independent) via `MetricSnapshotAssert.labels("k1", "v1", ...)` and positional `labelValues("v1", ...)` (ordered by alphabetically sorted label names):
+### Labels, Partial Matching & Scoped Data-Point Assertions
+Assertions support both Prometheus `Labels` (recommended, order-independent) via `labels("k1", "v1", ...)` and positional `labelValues("v1", ...)` (ordered by alphabetically sorted label names):
 ```java
 assertThat(snapshot)
         .hasTypeOfCounter()
+        .hasLabels(labels("app_name", "web", "status", "200"))
+        .doesNotHaveLabels(labels("app_name", "web", "status", "500"))
+        .hasAnyDataPointWithLabels(labels("app_name", "web"))
         .hasValue(labels("app_name", "web", "status", "200"), 10d)
         .hasValue(labelValues("web", "200"), 10d);
 ```
 
-### Info
-Example for `Info`:
+When asserting multiple attributes on the same labeled series, use callback-scoped `forLabels(...)` or navigational `dataPoint(...)`:
 ```java
-Info info = Info.builder().name("app_build_info").help("Build info")
-        .labelNames("version", "vendor")
-        .register();
-info.setLabelValues("1.2.3", "Acme");
-
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("app_build");
-assertThat(snapshot)
-        .hasType(MetricType.INFO)
-        .hasTypeOfInfo()
-        .hasDataPointSize(1)
-        .hasLabels(labels("version", "1.2.3", "vendor", "Acme"));
+assertThat(histogram.collect())
+        .forLabels(labels("route", "/api"), dp -> dp
+                .hasBucketBounds(0.1, 0.5, 1.0, Double.POSITIVE_INFINITY)
+                .hasBucketCount(0.5, 3)
+                .hasNonCumulativeBucketCount(0.5, 2)
+                .hasCount(4)
+                .hasSum(1.8)
+                .hasLatestExemplar(e -> e.hasTraceId("trace-123")))
+        .dataPoint(labels("route", "/health"))
+        .hasCount(10);
 ```
 
 ### Counter or Gauge
-Example for a `Counter` or `Gauge`:
 ```java
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_metric");
 assertThat(snapshot)
         .hasTypeOfGauge() // For a Counter: .hasTypeOfCounter()
         .hasLabelNames("job_type", "app_name", "status")
@@ -94,51 +101,87 @@ assertThat(snapshot)
         )
         .hasValue(
                 labels("job_type", "X", "app_name", "Y", "status", "Z"),
-                da -> da.isCloseTo(10.0, withinPercentage(10d)) // AssertJ double asserts with 10% tolerance
+                da -> da.isCloseTo(10.0, withinPercentage(10d))
         );
 ```
 
 ### Summary
-Example for a `Summary` with sum, count and quantiles:
 ```java
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_summary");
 assertThat(snapshot)
         .hasDataPointSize(1)
         .hasLabelNames("label_a")
-        .hasTypeOfSummary() // Required for summary-specific asserts
+        .hasTypeOfSummary()
+        .hasQuantiles(labels("label_a", "value_a"), 0.5, 0.9)
         .hasCount(labels("label_a", "value_a"), 2)
         .hasSum(labels("label_a", "value_a"), 40)
         .hasQuantile(labels("label_a", "value_a"), 0.5, 10)
         .hasQuantile(labels("label_a", "value_a"), 0.9, 20);
 ```
 
-### Histogram
-Example for a `Histogram` with sum, count and cumulative classic buckets:
+### Classic & Native Histograms
 ```java
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("my_histogram");
-assertThat(snapshot)
-        .hasDataPointSize(2)
-        .hasLabelNames("label_a")
-        .hasTypeOfHistogram() // Required for histogram-specific asserts
-        .hasCount(labels("label_a", "value_a"), 2)
-        .hasSum(labels("label_a", "value_a"), 40)
+// Classic histogram
+assertThat(classicSnapshot)
+        .hasTypeOfHistogram()
         .hasBucketCount(labels("label_a", "value_a"), 10, 1)
-        .hasBucketCount(labels("label_a", "value_a"), Double.POSITIVE_INFINITY, 2);
+        .hasBucketCount(labels("label_a", "value_a"), Double.POSITIVE_INFINITY, 2)
+        .hasCount(labels("label_a", "value_a"), 2)
+        .hasSum(labels("label_a", "value_a"), 40);
+
+// Native histogram
+assertThat(nativeSnapshot)
+        .hasTypeOfHistogram()
+        .forLabels(labels("service", "billing"), dp -> dp
+                .hasNativeHistogramData()
+                .hasNativeSchema(3)
+                .hasNativeZeroCount(7)
+                .hasNativeZeroThreshold(0.001)
+                .hasNativePositiveBucketCount(2, 4));
+```
+
+### Exemplars & Timestamps
+```java
+assertThat(counterSnapshot)
+        .hasCreatedTimestamp(labels("env", "prod"), ts -> ts.isPositive())
+        .hasScrapeTimestamp(labels("env", "prod"), 1_700_000_000_000L)
+        .hasExemplar(labels("env", "prod"), e -> e
+                .hasValue(1.0)
+                .hasTraceId("trace-123")
+                .hasSpanId("span-456")
+                .hasTimestamp());
 ```
 
 ### StateSet
-Example for a `StateSet`:
 ```java
-MetricSnapshot snapshot = MetricSnapshotUtils.getMetricSnapshot("feature_flags");
 assertThat(snapshot)
         .hasTypeOfStateSet()
+        .hasStates(labels("env", "prod"), "dark_mode", "beta")
+        .hasOnlyTrueStates(labels("env", "prod"), "dark_mode")
         .hasStateTrue(labels("env", "prod"), "dark_mode")
         .hasStateFalse(labels("env", "prod"), "beta");
 ```
 
+### Soft Assertions & `InstanceOfAssertFactory`
+```java
+// Collect all failures together
+PrometheusSoftAssertions.assertSoftly(softly -> {
+    softly.assertThat(registry)
+            .hasSize(2)
+            .metric("http_requests")
+            .hasTypeOfCounter()
+            .hasValue(labels("status", "200"), 42);
+    softly.assertThat(gauge.collect()).hasValue(10);
+});
+
+// Narrow from standard AssertJ Assertions without import collisions
+org.assertj.core.api.Assertions.assertThat(snapshot)
+        .asInstanceOf(PrometheusAssertFactories.COUNTER_SNAPSHOT)
+        .hasValue(42);
+```
+
 ## Building
 ```bash
-./mvnw clean verify
+./mvnw clean verify javadoc:javadoc
 ```
 
 ## Requirements

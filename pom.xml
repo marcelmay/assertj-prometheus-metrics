@@ -10,7 +10,7 @@
 
     <description>AssertJ support for Prometheus metrics verification
     </description>
-    <url>https://github.com/marcelmay/assertj-prometheus-metrics.git</url>
+    <url>https://github.com/marcelmay/assertj-prometheus-metrics</url>
 
     <scm>
         <connection>scm:git:https://github.com/marcelmay/assertj-prometheus-metrics.git</connection>
@@ -46,8 +46,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <maven.build.timestamp.format>yyyy-MM-dd/HH:mm</maven.build.timestamp.format>
-        <exporter.build.timestamp>${maven.build.timestamp}</exporter.build.timestamp>
+        <project.build.outputTimestamp>2026-12-17T00:00:00Z</project.build.outputTimestamp>
     </properties>
 
     <dependencies>
@@ -61,12 +60,17 @@
             <artifactId>prometheus-metrics-model</artifactId>
             <version>1.10.0</version>
         </dependency>
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+            <version>1.0.0</version>
+        </dependency>
 
         <!-- Testing -->
         <dependency>
-            <groupId>junit</groupId>
-            <artifactId>junit</artifactId>
-            <version>4.13.2</version>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.13.4</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -91,7 +95,10 @@
                     <version>3.16.0</version>
                     <configuration>
                         <release>21</release>
-                        <compilerArgument>-Xlint:all</compilerArgument>
+                        <compilerArgs>
+                            <arg>-Xlint:all</arg>
+                            <arg>-Werror</arg>
+                        </compilerArgs>
                         <showWarnings>true</showWarnings>
                         <showDeprecation>true</showDeprecation>
                     </configuration>
@@ -127,6 +134,13 @@
                 <plugin>
                     <artifactId>maven-jar-plugin</artifactId>
                     <version>3.5.1</version>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>de.m3y.prometheus.assertj</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <artifactId>maven-enforcer-plugin</artifactId>

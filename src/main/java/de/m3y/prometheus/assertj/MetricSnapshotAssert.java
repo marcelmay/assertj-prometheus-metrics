@@ -1,5 +1,6 @@
 package de.m3y.prometheus.assertj;
 
+import io.prometheus.metrics.model.registry.Collector;
 import io.prometheus.metrics.model.registry.MetricType;
 import io.prometheus.metrics.model.snapshots.CounterSnapshot;
 import io.prometheus.metrics.model.snapshots.GaugeSnapshot;
@@ -10,9 +11,10 @@ import io.prometheus.metrics.model.snapshots.MetricSnapshot;
 import io.prometheus.metrics.model.snapshots.StateSetSnapshot;
 import io.prometheus.metrics.model.snapshots.SummarySnapshot;
 import io.prometheus.metrics.model.snapshots.UnknownSnapshot;
+import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * AssertJ entry point for Prometheus {@link MetricSnapshot} assertions.
@@ -24,15 +26,18 @@ import java.util.List;
  *     .hasTypeOfCounter()
  *     .hasValue(labels("status", "ok"), 42d);
  * }</pre>
+ *
+ * @see PrometheusAssertions
  */
 public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSnapshotAssert, MetricSnapshot> {
 
     /**
-     * Should not be directly instantiated. Use {@link #assertThat(MetricSnapshot)}.
+     * Creates a new assertion instance. Prefer {@link #assertThat(MetricSnapshot)} or
+     * {@link PrometheusAssertions#assertThat(MetricSnapshot)}.
      *
      * @param actual the metric snapshot.
      */
-    protected MetricSnapshotAssert(MetricSnapshot actual) {
+    public MetricSnapshotAssert(@Nullable MetricSnapshot actual) {
         super(actual, MetricSnapshotAssert.class);
     }
 
@@ -43,7 +48,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public InfoSnapshotAssert hasTypeOfInfo() {
         hasType(MetricType.INFO);
-        return new InfoSnapshotAssert((InfoSnapshot) actual).copyAssertionStateFrom(this);
+        InfoSnapshot target = actual instanceof InfoSnapshot s ? s : null;
+        return extracting(ignored -> target, InfoSnapshotAssert::new);
     }
 
     /**
@@ -53,7 +59,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public CounterSnapshotAssert hasTypeOfCounter() {
         hasType(MetricType.COUNTER);
-        return new CounterSnapshotAssert((CounterSnapshot) actual).copyAssertionStateFrom(this);
+        CounterSnapshot target = actual instanceof CounterSnapshot s ? s : null;
+        return extracting(ignored -> target, CounterSnapshotAssert::new);
     }
 
     /**
@@ -63,7 +70,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public GaugeSnapshotAssert hasTypeOfGauge() {
         hasType(MetricType.GAUGE);
-        return new GaugeSnapshotAssert((GaugeSnapshot) actual).copyAssertionStateFrom(this);
+        GaugeSnapshot target = actual instanceof GaugeSnapshot s ? s : null;
+        return extracting(ignored -> target, GaugeSnapshotAssert::new);
     }
 
     /**
@@ -73,7 +81,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public SummarySnapshotAssert hasTypeOfSummary() {
         hasType(MetricType.SUMMARY);
-        return new SummarySnapshotAssert((SummarySnapshot) actual).copyAssertionStateFrom(this);
+        SummarySnapshot target = actual instanceof SummarySnapshot s ? s : null;
+        return extracting(ignored -> target, SummarySnapshotAssert::new);
     }
 
     /**
@@ -83,7 +92,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public HistogramSnapshotAssert hasTypeOfHistogram() {
         hasType(MetricType.HISTOGRAM);
-        return new HistogramSnapshotAssert((HistogramSnapshot) actual).copyAssertionStateFrom(this);
+        HistogramSnapshot target = actual instanceof HistogramSnapshot s ? s : null;
+        return extracting(ignored -> target, HistogramSnapshotAssert::new);
     }
 
     /**
@@ -93,7 +103,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public StateSetSnapshotAssert hasTypeOfStateSet() {
         hasType(MetricType.STATESET);
-        return new StateSetSnapshotAssert((StateSetSnapshot) actual).copyAssertionStateFrom(this);
+        StateSetSnapshot target = actual instanceof StateSetSnapshot s ? s : null;
+        return extracting(ignored -> target, StateSetSnapshotAssert::new);
     }
 
     /**
@@ -103,7 +114,8 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      */
     public UnknownSnapshotAssert hasTypeOfUnknown() {
         hasType(MetricType.UNKNOWN);
-        return new UnknownSnapshotAssert((UnknownSnapshot) actual).copyAssertionStateFrom(this);
+        UnknownSnapshot target = actual instanceof UnknownSnapshot s ? s : null;
+        return extracting(ignored -> target, UnknownSnapshotAssert::new);
     }
 
     /**
@@ -112,8 +124,18 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the metric snapshot.
      * @return new assertion instance.
      */
-    public static MetricSnapshotAssert assertThat(MetricSnapshot actual) {
+    public static MetricSnapshotAssert assertThat(@Nullable MetricSnapshot actual) {
         return new MetricSnapshotAssert(actual);
+    }
+
+    /**
+     * Collects a snapshot from the given {@link Collector} and creates a new assertion for it.
+     *
+     * @param collector the collector to collect from (if {@code null}, asserts on a {@code null} snapshot).
+     * @return new assertion instance.
+     */
+    public static MetricSnapshotAssert assertThat(@Nullable Collector collector) {
+        return new MetricSnapshotAssert(collector != null ? collector.collect() : null);
     }
 
     /**
@@ -122,7 +144,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the counter snapshot.
      * @return new assertion instance.
      */
-    public static CounterSnapshotAssert assertThat(CounterSnapshot actual) {
+    public static CounterSnapshotAssert assertThat(@Nullable CounterSnapshot actual) {
         return CounterSnapshotAssert.assertThat(actual);
     }
 
@@ -132,7 +154,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the gauge snapshot.
      * @return new assertion instance.
      */
-    public static GaugeSnapshotAssert assertThat(GaugeSnapshot actual) {
+    public static GaugeSnapshotAssert assertThat(@Nullable GaugeSnapshot actual) {
         return GaugeSnapshotAssert.assertThat(actual);
     }
 
@@ -142,7 +164,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the histogram snapshot.
      * @return new assertion instance.
      */
-    public static HistogramSnapshotAssert assertThat(HistogramSnapshot actual) {
+    public static HistogramSnapshotAssert assertThat(@Nullable HistogramSnapshot actual) {
         return HistogramSnapshotAssert.assertThat(actual);
     }
 
@@ -152,7 +174,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the summary snapshot.
      * @return new assertion instance.
      */
-    public static SummarySnapshotAssert assertThat(SummarySnapshot actual) {
+    public static SummarySnapshotAssert assertThat(@Nullable SummarySnapshot actual) {
         return SummarySnapshotAssert.assertThat(actual);
     }
 
@@ -162,7 +184,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the info snapshot.
      * @return new assertion instance.
      */
-    public static InfoSnapshotAssert assertThat(InfoSnapshot actual) {
+    public static InfoSnapshotAssert assertThat(@Nullable InfoSnapshot actual) {
         return InfoSnapshotAssert.assertThat(actual);
     }
 
@@ -172,7 +194,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the state set snapshot.
      * @return new assertion instance.
      */
-    public static StateSetSnapshotAssert assertThat(StateSetSnapshot actual) {
+    public static StateSetSnapshotAssert assertThat(@Nullable StateSetSnapshot actual) {
         return StateSetSnapshotAssert.assertThat(actual);
     }
 
@@ -182,7 +204,7 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @param actual the unknown snapshot.
      * @return new assertion instance.
      */
-    public static UnknownSnapshotAssert assertThat(UnknownSnapshot actual) {
+    public static UnknownSnapshotAssert assertThat(@Nullable UnknownSnapshot actual) {
         return UnknownSnapshotAssert.assertThat(actual);
     }
 
@@ -193,17 +215,19 @@ public class MetricSnapshotAssert extends AbstractMetricSnapshotAssert<MetricSna
      * @return the {@link Labels} instance.
      */
     public static Labels labels(String... keyValuePairs) {
+        Objects.requireNonNull(keyValuePairs, "keyValuePairs must not be null");
         return Labels.of(keyValuePairs);
     }
 
     /**
-     * Returns vararg label values as a list. DSL syntactic sugar for positional label matching
+     * Returns vararg label values as an immutable list. DSL syntactic sugar for positional label matching
      * (ordered by alphabetically sorted label names).
      *
-     * @param labelValues the label values.
-     * @return the list of label values.
+     * @param labelValues the label values (must not be {@code null} or contain {@code null} elements).
+     * @return an unmodifiable list of label values.
      */
     public static List<String> labelValues(String... labelValues) {
-        return Arrays.asList(labelValues);
+        Objects.requireNonNull(labelValues, "labelValues must not be null");
+        return List.of(labelValues);
     }
 }
